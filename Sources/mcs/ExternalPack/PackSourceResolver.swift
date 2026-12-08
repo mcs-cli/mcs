@@ -35,6 +35,14 @@ struct PackSourceResolver {
     /// character to exclude path-like inputs such as `../foo` or `./bar`.
     static let shorthandPattern = #"^[a-zA-Z0-9][a-zA-Z0-9_.-]*/[a-zA-Z0-9][a-zA-Z0-9_.-]*$"#
 
+    var baseDirectory: URL?
+
+    static func absoluteURL(_ path: String, relativeTo base: URL) -> URL {
+        let expanded = NSString(string: path).expandingTildeInPath
+        let url = expanded.hasPrefix("/") ? URL(fileURLWithPath: expanded) : base.appendingPathComponent(expanded)
+        return url.standardizedFileURL
+    }
+
     func resolve(_ input: String) throws -> PackSource {
         guard !input.hasPrefix("-") else {
             throw PackSourceError.invalidInput("must not start with '-'")
@@ -64,7 +72,11 @@ struct PackSourceResolver {
         // Extract .path first to get the absolute string, then re-wrap —
         // calling .standardized directly on a relative URL mangles ".." components.
         let expanded = NSString(string: pathString).expandingTildeInPath
-        let resolved = URL(fileURLWithPath: URL(fileURLWithPath: expanded).path)
+        let resolved = if let baseDirectory {
+            Self.absoluteURL(expanded, relativeTo: baseDirectory)
+        } else {
+            URL(fileURLWithPath: URL(fileURLWithPath: expanded).path)
+        }
 
         var isDir: ObjCBool = false
         if FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDir) {

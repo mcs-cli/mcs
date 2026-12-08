@@ -24,6 +24,12 @@ struct BootstrapCommand: LockedCommand {
     /// prompting whenever an advanced `ref:` brings new or changed scripts.
     @OptionGroup var trust: TrustOptions
 
+    @Option(
+        name: .customLong("file"),
+        help: "Path to the bootstrap file, or a folder containing mcs.yaml (default: ./mcs.yaml)"
+    )
+    var fileOption: String?
+
     var skipLock: Bool {
         dryRun
     }
@@ -32,7 +38,7 @@ struct BootstrapCommand: LockedCommand {
         let ctx = PackCommandContext()
 
         let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-        let filePath = cwd.appendingPathComponent(BootstrapFile.defaultFilename)
+        let filePath = Self.bootstrapFileURL(option: fileOption, cwd: cwd)
         let file: BootstrapFile
         do {
             file = try BootstrapFile.load(from: filePath)
@@ -59,7 +65,8 @@ struct BootstrapCommand: LockedCommand {
         ctx.output.info(label: "File", filePath.path)
         ctx.output.info(label: "Packs", file.packs.map { redactSourceForDisplay($0.source) }.joined(separator: ", "))
 
-        let declared = try installPacks(file: file, ctx: ctx)
+        let resolver = PackSourceResolver(baseDirectory: filePath.deletingLastPathComponent())
+        let declared = try installPacks(file: file, resolver: resolver, ctx: ctx)
         let registry = TechPackRegistry.loadWithExternalPacks(environment: ctx.env, output: ctx.output)
         try runSync(
             file: file,
@@ -78,6 +85,18 @@ struct BootstrapCommand: LockedCommand {
             UpdateChecker.syncHook(config: config, env: ctx.env, output: ctx.output)
             UpdateChecker.checkAndPrint(env: ctx.env, shell: ctx.shell, output: ctx.output)
         }
+    }
+
+    static func bootstrapFileURL(option: String?, cwd: URL) -> URL {
+        guard let option else {
+            return cwd.appendingPathComponent(BootstrapFile.defaultFilename)
+        }
+        let url = PackSourceResolver.absoluteURL(option, relativeTo: cwd)
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue {
+            return url.appendingPathComponent(BootstrapFile.defaultFilename)
+        }
+        return url
     }
 
     // MARK: - File identity
@@ -129,7 +148,7 @@ struct BootstrapCommand: LockedCommand {
     private func guardCwd(cwd: URL, env: Environment, output: CLIOutput) throws {
         guard env.isInsideClaudeHome(cwd) else { return }
         output.error("'mcs bootstrap' must be run from a project directory, not \(cwd.path).")
-        output.plain("  Move to a project folder that contains \(BootstrapFile.defaultFilename) and re-run.")
+        output.plain("  Move to a project folder and re-run; use --file to point at an mcs.yaml stored elsewhere.")
         throw ExitCode.failure
     }
 
@@ -143,9 +162,9 @@ struct BootstrapCommand: LockedCommand {
     /// - `PackAdder` (default) when the pack is new to the registry.
     private func installPacks(
         file: BootstrapFile,
+        resolver: PackSourceResolver,
         ctx: PackCommandContext
     ) throws -> [DeclaredPack] {
-        let resolver = PackSourceResolver()
         let adder = PackAdder(ctx: ctx)
         // Bootstrap is non-interactive by design: mcs.yaml already expresses the user's
         // intent, so identifier duplicates and artifact collisions must not fall through

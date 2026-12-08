@@ -204,7 +204,7 @@ It runs the same `Configurator.configure` pipeline with these differences:
 
 ### Bootstrap (`mcs bootstrap`)
 
-`BootstrapCommand` reads a declarative `./mcs.yaml` at the command's cwd and composes existing primitives — it never re-implements install or sync logic:
+`BootstrapCommand` reads `./mcs.yaml`, or the file given with `--file`; the project is always the cwd. It composes existing primitives — it never re-implements install or sync logic:
 
 1. **Load & validate** (`Bootstrap/BootstrapFile.swift`): schema version, non-empty `packs`, unique `source`, `scope` values (file-level and per entry), no `scope: project` entry in a file-level `global` file.
 2. **Reconcile the registry**: for each `source`, check `PackRegistryFile`. Not registered → `PackAdder.add` (shared with `mcs pack add`). Same source + same ref → silent no-op. Same source + different ref → `PackUpdater.updateGitPack`. Different source → `PackAdder.add` with `duplicatePolicy: .autoAccept` and a warning.

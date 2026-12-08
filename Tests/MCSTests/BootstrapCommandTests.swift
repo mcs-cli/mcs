@@ -241,3 +241,38 @@ struct BootstrapFileIdentityTests {
         #expect(identity == file.resolvingSymlinksInPath().path)
     }
 }
+
+struct BootstrapFileLocationTests {
+    private let cwd = URL(fileURLWithPath: "/tmp/mcs-project")
+
+    @Test("Without --file the bootstrap file is mcs.yaml in the cwd")
+    func defaultsToCwd() {
+        #expect(BootstrapCommand.bootstrapFileURL(option: nil, cwd: cwd).path == "/tmp/mcs-project/mcs.yaml")
+    }
+
+    @Test("A relative --file path resolves against the cwd")
+    func relativeFile() {
+        let url = BootstrapCommand.bootstrapFileURL(option: "../config/team.yaml", cwd: cwd)
+        #expect(url.path == "/tmp/config/team.yaml")
+    }
+
+    @Test("A --file folder reads the mcs.yaml inside it")
+    func directoryAppendsDefaultFilename() throws {
+        let dir = try makeTmpDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let url = BootstrapCommand.bootstrapFileURL(option: dir.path, cwd: cwd)
+        #expect(url.path == dir.standardizedFileURL.appendingPathComponent(BootstrapFile.defaultFilename).path)
+    }
+
+    @Test("A --file with a custom name is used as-is")
+    func customFileName() throws {
+        let dir = try makeTmpDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("team.yaml")
+        try "schemaVersion: 1\n".write(to: file, atomically: true, encoding: .utf8)
+
+        let url = BootstrapCommand.bootstrapFileURL(option: file.path, cwd: cwd)
+        #expect(url.path == file.standardizedFileURL.path)
+    }
+}

@@ -1,7 +1,7 @@
 import Foundation
 
-/// Declarative bootstrap manifest at a fixed location (`./mcs.yaml` at cwd). Each declared pack
-/// is routed to project or global scope; the project is always the folder holding the file.
+/// Declarative bootstrap manifest: `./mcs.yaml`, or the path given with `--file`. Each declared pack
+/// is routed to project or global scope; the project is always the cwd, wherever the file lives.
 struct BootstrapFile: Codable, Equatable {
     /// Bumped when the on-disk schema gains a key an older mcs would silently ignore.
     static let currentSchemaVersion = 2
@@ -90,9 +90,9 @@ enum BootstrapFileError: Error, LocalizedError, Equatable {
 // MARK: - Loading
 
 extension BootstrapFile {
-    /// Load and validate the bootstrap file at `path`. `path` is resolved
-    /// against `<cwd>/mcs.yaml` by the caller; we only ever read the exact
-    /// file we're given so there is a single source of truth.
+    /// Load and validate the bootstrap file at `path`. The caller resolves `path`
+    /// (`<cwd>/mcs.yaml` or `--file`); we only ever read the exact file we're
+    /// given so there is a single source of truth.
     static func load(from path: URL) throws -> BootstrapFile {
         guard FileManager.default.fileExists(atPath: path.path) else {
             throw BootstrapFileError.notFound(path: path.path)
