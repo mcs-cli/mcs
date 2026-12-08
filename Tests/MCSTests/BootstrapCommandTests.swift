@@ -275,4 +275,44 @@ struct BootstrapFileLocationTests {
         let url = BootstrapCommand.bootstrapFileURL(option: file.path, cwd: cwd)
         #expect(url.path == file.standardizedFileURL.path)
     }
+
+    @Test("Remedy hints re-run with the same --file, quoted for the shell")
+    func rerunCommandKeepsFile() throws {
+        #expect(try BootstrapCommand.parse([]).bootstrapCommand == "mcs bootstrap")
+        let command = try BootstrapCommand.parse(["--file", "/tmp/org config/team.yaml"])
+        #expect(command.bootstrapCommand == "mcs bootstrap --file '/tmp/org config/team.yaml'")
+    }
+
+    @Test("A relative local source resolves against the file's folder, not the cwd")
+    func installPacksResolvesAgainstFileFolder() throws {
+        let tmpDir = try makeTmpDir()
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let home = tmpDir.appendingPathComponent("home")
+        let configDir = tmpDir.appendingPathComponent("config")
+        let packDir = configDir.appendingPathComponent("packs/demo")
+        try FileManager.default.createDirectory(at: packDir, withIntermediateDirectories: true)
+        try """
+        schemaVersion: 1
+        identifier: demo-pack
+        displayName: Demo Pack
+        description: A local pack beside the bootstrap file
+        """.write(to: packDir.appendingPathComponent("techpack.yaml"), atomically: true, encoding: .utf8)
+        let env = Environment(home: home)
+        let ctx = PackCommandContext(
+            env: env,
+            output: CLIOutput(colorsEnabled: false),
+            shell: ShellRunner(environment: env),
+            registry: PackRegistryFile(path: env.packsRegistry)
+        )
+        let file = BootstrapFile(schemaVersion: 1, packs: [BootstrapFile.PackRef(source: "./packs/demo")])
+
+        let declared = try BootstrapCommand.parse([]).installPacks(
+            file: file,
+            filePath: configDir.appendingPathComponent("team.yaml"),
+            ctx: ctx
+        )
+
+        #expect(declared.map(\.identifier) == ["demo-pack"])
+        #expect(try ctx.loadRegistry().packs.map(\.sourceURL) == [packDir.path])
+    }
 }

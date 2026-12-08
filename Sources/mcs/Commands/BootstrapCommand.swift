@@ -43,7 +43,11 @@ struct BootstrapCommand: LockedCommand {
         do {
             file = try BootstrapFile.load(from: filePath)
         } catch let error as BootstrapFileError {
-            ctx.output.error(error.localizedDescription)
+            if case .notFound = error {
+                ctx.output.error(error.localizedDescription)
+            } else {
+                ctx.output.error("\(fileName): \(error.localizedDescription)")
+            }
             throw ExitCode.failure
         }
         // Only a run that converges the project treats cwd as one; a file that sends everything
@@ -65,8 +69,7 @@ struct BootstrapCommand: LockedCommand {
         ctx.output.info(label: "File", filePath.path)
         ctx.output.info(label: "Packs", file.packs.map { redactSourceForDisplay($0.source) }.joined(separator: ", "))
 
-        let resolver = PackSourceResolver(baseDirectory: filePath.deletingLastPathComponent())
-        let declared = try installPacks(file: file, resolver: resolver, ctx: ctx)
+        let declared = try installPacks(file: file, filePath: filePath, ctx: ctx)
         let registry = TechPackRegistry.loadWithExternalPacks(environment: ctx.env, output: ctx.output)
         try runSync(
             file: file,
@@ -85,6 +88,23 @@ struct BootstrapCommand: LockedCommand {
             UpdateChecker.syncHook(config: config, env: ctx.env, output: ctx.output)
             UpdateChecker.checkAndPrint(env: ctx.env, shell: ctx.shell, output: ctx.output)
         }
+    }
+
+    /// With --file, messages name the full path so a hint never points at the project's own ./mcs.yaml.
+    var fileName: String {
+        guard fileOption != nil else { return BootstrapFile.defaultFilename }
+        let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        return Self.bootstrapFileURL(option: fileOption, cwd: cwd).path
+    }
+
+    /// A remedy without --file would apply ./mcs.yaml, and its --prune would remove packs that file doesn't list.
+    var bootstrapCommand: String {
+        guard fileOption != nil else { return "mcs bootstrap" }
+        let path = fileName
+        let quoted = path.contains(where: { $0.isWhitespace || "'\"$\\`".contains($0) })
+            ? "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+            : path
+        return "mcs bootstrap --file \(quoted)"
     }
 
     static func bootstrapFileURL(option: String?, cwd: URL) -> URL {
@@ -160,11 +180,12 @@ struct BootstrapCommand: LockedCommand {
     /// - `PackUpdater.updateGitPack` when only the ref differs (git packs).
     /// - `PackAdder` (auto-accept) when the identifier is registered from a different source.
     /// - `PackAdder` (default) when the pack is new to the registry.
-    private func installPacks(
+    func installPacks(
         file: BootstrapFile,
-        resolver: PackSourceResolver,
+        filePath: URL,
         ctx: PackCommandContext
     ) throws -> [DeclaredPack] {
+        let resolver = PackSourceResolver(baseDirectory: filePath.deletingLastPathComponent())
         let adder = PackAdder(ctx: ctx)
         // Bootstrap is non-interactive by design: mcs.yaml already expresses the user's
         // intent, so identifier duplicates and artifact collisions must not fall through
@@ -396,7 +417,7 @@ struct BootstrapCommand: LockedCommand {
     ) throws {
         guard !seen.insert(identifier).inserted else { return }
         ctx.output.error(
-            "Two entries in \(BootstrapFile.defaultFilename) resolve to the same pack"
+            "Two entries in \(fileName) resolve to the same pack"
                 + " identifier '\(identifier)'. The second declaration would overwrite the first."
         )
         ctx.output.plain("  Remove the duplicate declaration or point one at a different pack.")
@@ -416,7 +437,7 @@ struct BootstrapCommand: LockedCommand {
         for id in installed {
             output.plain("  - \(id)")
         }
-        output.plain("  Re-run 'mcs bootstrap' after fixing '\(displaySource)' to continue.")
+        output.plain("  Re-run '\(bootstrapCommand)' after fixing '\(displaySource)' to continue.")
     }
 
     /// Handle a git pack that is already registered — either a same-ref no-op or a
@@ -511,7 +532,7 @@ struct BootstrapCommand: LockedCommand {
             for (key, value) in pack.values ?? [:] {
                 seedCount += 1
                 if let previous = merged[key], previous != value {
-                    let file = BootstrapFile.defaultFilename
+                    let file = fileName
                     output.warn(
                         "Duplicate prompt key '\(key)' across packs in \(file)"
                             + " — using the later value (values hidden; prompts may hold secrets)"
@@ -541,7 +562,7 @@ struct BootstrapCommand: LockedCommand {
             refs: refs, packs: packs, context: context, includeTemplates: true
         ) {
             output.warn(
-                "'\(key)' in \(BootstrapFile.defaultFilename) values matches no prompt or placeholder"
+                "'\(key)' in \(fileName) values matches no prompt or placeholder"
                     + " in the declared packs — ignored. Check it for a typo."
             )
         }
@@ -617,9 +638,8 @@ struct BootstrapCommand: LockedCommand {
         claudeCLI: (any ClaudeCLI)? = nil,
         fileIdentity: String? = nil
     ) throws {
-        let fileName = BootstrapFile.defaultFilename
         let fileScope = file.fileScope
-        let owner = "file:" + (fileIdentity ?? projectRoot.appendingPathComponent(fileName).standardizedFileURL.path)
+        let owner = "file:" + (fileIdentity ?? projectRoot.appendingPathComponent(BootstrapFile.defaultFilename).standardizedFileURL.path)
         let routed = try partitionByScope(declared, fileScope: fileScope, registry: registry, output: output)
 
         guard !declared.isEmpty else {
@@ -651,7 +671,7 @@ struct BootstrapCommand: LockedCommand {
                 projectState = try ProjectState(projectRoot: projectRoot)
             } catch {
                 output.error("Corrupt .mcs-project: \(error.localizedDescription)")
-                output.error("Delete .claude/.mcs-project and re-run 'mcs bootstrap'.")
+                output.error("Delete .claude/.mcs-project and re-run '\(bootstrapCommand)'.")
                 throw ExitCode.failure
             }
         }
@@ -686,7 +706,7 @@ struct BootstrapCommand: LockedCommand {
                 prune: prune,
                 // A global extra is never this file's to prune unless it owns it alone, so
                 // `--prune` can't be the remedy for a broken one there.
-                pruneCommand: strategy.scope.isGlobalScope ? "mcs sync --global" : "mcs bootstrap --prune",
+                pruneCommand: strategy.scope.isGlobalScope ? "mcs sync --global" : "\(bootstrapCommand) --prune",
                 registry: registry,
                 output: output
             )
@@ -786,7 +806,7 @@ struct BootstrapCommand: LockedCommand {
                 notIn: "in \(fileName)\(plan.scope == .global ? " (global)" : "")",
                 remedy: plan.scope == .global && fileScope != .global
                     ? "Add them to \(fileName), or deselect them with 'mcs sync --global'."
-                    : "Add them to \(fileName), or run 'mcs bootstrap --prune' to remove them.",
+                    : "Add them to \(fileName), or run '\(bootstrapCommand) --prune' to remove them.",
                 output: output
             )
         }
@@ -820,10 +840,10 @@ struct BootstrapCommand: LockedCommand {
         }
         guard unloaded.isEmpty, unsupported.isEmpty else {
             for id in unloaded {
-                output.error("Pack '\(id)' declared in \(BootstrapFile.defaultFilename) failed to load.")
+                output.error("Pack '\(id)' declared in \(fileName) failed to load.")
             }
             for (pack, target) in unsupported {
-                output.error(Self.misroutedMessage(pack: pack, target: target, fileScope: fileScope))
+                output.error(Self.misroutedMessage(pack: pack, target: target, fileScope: fileScope, file: fileName))
             }
             throw ExitCode.failure
         }
@@ -835,10 +855,9 @@ struct BootstrapCommand: LockedCommand {
     private func rejectUnprunedMoves(_ globalPacks: [any TechPack], projectState: ProjectState?, output: CLIOutput) throws {
         let moving = globalPacks.filter { projectState?.configuredPacks.contains($0.identifier) == true }
         guard !moving.isEmpty, !prune else { return }
-        let fileName = BootstrapFile.defaultFilename
         output.error("\(fileName) routes these packs to global scope, but this project already configures them:")
         output.plain("  \(moving.map(\.displayName).sorted().joined(separator: ", "))")
-        output.plain("  Deselect them in this project with 'mcs sync' first, or run 'mcs bootstrap --prune' to move them —")
+        output.plain("  Deselect them in this project with 'mcs sync' first, or run '\(bootstrapCommand) --prune' to move them —")
         output.plain("  --prune also removes every project pack \(fileName) doesn't list.")
         throw ExitCode.failure
     }
@@ -879,9 +898,13 @@ struct BootstrapCommand: LockedCommand {
 
     /// Bootstrap re-asserts the file every run, so unlike `mcs update` it fails on a pack whose
     /// `scopes:` no longer allows its entry's scope, and the remedy is an edit to the file.
-    static func misroutedMessage(pack: any TechPack, target: PackScope, fileScope: PackScope?) -> String {
+    static func misroutedMessage(
+        pack: any TechPack,
+        target: PackScope,
+        fileScope: PackScope?,
+        file: String = BootstrapFile.defaultFilename
+    ) -> String {
         let supported = PackScope.allCases.filter(pack.supportedScopes.contains)
-        let file = BootstrapFile.defaultFilename
         guard let only = supported.first else {
             return "Pack '\(pack.displayName)' declares no valid `scopes:` value — remove it from \(file)"
         }
@@ -889,7 +912,7 @@ struct BootstrapCommand: LockedCommand {
             "remove it from \(file)"
         } else if only == .project, fileScope == .global {
             // A global file rejects `scope: project` entries, so the pack belongs in a project's file.
-            "remove it from \(file), or list it in a project's \(file)"
+            "remove it from \(file), or list it in a project's \(BootstrapFile.defaultFilename)"
         } else {
             "set this entry's `scope: \(only.rawValue)` or remove it from \(file)"
         }
@@ -921,7 +944,7 @@ struct BootstrapCommand: LockedCommand {
                     heir: nil, env: env
                 )
             } catch let recordError {
-                output.warn("Could not record which packs \(BootstrapFile.defaultFilename) installed: \(recordError.localizedDescription)")
+                output.warn("Could not record which packs \(fileName) installed: \(recordError.localizedDescription)")
             }
             throw error
         }

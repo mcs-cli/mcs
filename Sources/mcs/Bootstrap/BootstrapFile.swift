@@ -65,24 +65,24 @@ enum BootstrapFileError: Error, LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case let .notFound(path):
-            "No \(BootstrapFile.defaultFilename) found at \(path)"
+            "No bootstrap file found at \(path)"
         case let .parseFailed(reason):
-            "Failed to parse \(BootstrapFile.defaultFilename): \(reason)"
+            "failed to parse: \(reason)"
         case let .unsupportedSchemaVersion(found, expected):
             "Unsupported schemaVersion \(found); this version of mcs supports up to \(expected)"
         case let .fileScopeNeedsSchemaVersion(found):
             "A file-level 'scope' needs schemaVersion \(BootstrapFile.fileScopeSchemaVersion) (found \(found)),"
                 + " so an older mcs refuses the file instead of treating it as a project"
         case .emptyPackList:
-            "\(BootstrapFile.defaultFilename) declares no packs"
+            "declares no packs"
         case let .duplicateSource(source):
-            "\(BootstrapFile.defaultFilename) lists source '\(source)' more than once"
+            "lists source '\(source)' more than once"
         case let .invalidScope(source, scope):
             "\(source.map { "'\($0)': " } ?? "")unknown scope '\(scope)' — expected 'project' or 'global'"
         case let .projectEntryInGlobalFile(source):
             "'\(source)': scope 'project' is not allowed in a file whose scope is 'global'"
         case .blankSource:
-            "\(BootstrapFile.defaultFilename) contains a pack entry with an empty source"
+            "contains a pack entry with an empty source"
         }
     }
 }
