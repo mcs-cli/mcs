@@ -109,6 +109,41 @@ struct PackSourceResolverTests {
         #expect(url.standardizedFileURL.path == tmpDir.standardizedFileURL.path)
     }
 
+    @Test("Relative path resolves against baseDirectory", arguments: [
+        ("./packs/ios", "config/packs/ios"),
+        ("../shared/ios", "shared/ios"),
+        ("org/pack", "config/org/pack"),
+    ])
+    func relativePathUsesBaseDirectory(source: String, packUnderTmp: String) throws {
+        let tmpDir = try makeTmpDir()
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let packDir = tmpDir.appendingPathComponent(packUnderTmp)
+        try FileManager.default.createDirectory(at: packDir, withIntermediateDirectories: true)
+
+        let result = try PackSourceResolver(baseDirectory: tmpDir.appendingPathComponent("config")).resolve(source)
+        #expect(result == .localPath(URL(fileURLWithPath: packDir.path)))
+    }
+
+    @Test("A relative path keeps /private, matching the registry key mcs pack add stores")
+    func absoluteURLKeepsPrivatePrefix() {
+        let url = PackSourceResolver.absoluteURL("./packs/../demo", relativeTo: URL(fileURLWithPath: "/private/tmp/cfg"))
+        #expect(url.path == "/private/tmp/cfg/demo")
+    }
+
+    @Test("Absolute path ignores baseDirectory")
+    func absolutePathIgnoresBaseDirectory() throws {
+        let tmpDir = try makeTmpDir()
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let base = URL(fileURLWithPath: "/nonexistent-base")
+        let result = try PackSourceResolver(baseDirectory: base).resolve(tmpDir.path)
+        guard case let .localPath(url) = result else {
+            Issue.record("Expected .localPath, got \(result)")
+            return
+        }
+        #expect(url.standardizedFileURL.path == tmpDir.standardizedFileURL.path)
+    }
+
     @Test("file:// prefix is stripped and treated as local path")
     func fileScheme() throws {
         let tmpDir = try makeTmpDir()

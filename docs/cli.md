@@ -35,7 +35,7 @@ A selected pack always installs every component it declares. Components that an 
 
 ## `mcs bootstrap`
 
-Apply a declarative `mcs.yaml` from the current directory. Bootstrap installs any packs the file declares, seeds prompt values, and syncs each pack into the scope it routes to — the current project or `~/.claude/`.
+Apply a declarative `mcs.yaml` from the current directory, or from another folder with `--file`. The project is always the current directory. Bootstrap installs any packs the file declares, seeds prompt values, and syncs each pack into the scope it routes to — the current project or `~/.claude/`.
 
 ```bash
 mcs bootstrap                    # Read ./mcs.yaml, install declared packs, keep any others
@@ -43,10 +43,12 @@ mcs bootstrap --prune            # Also remove project packs absent from mcs.yam
 mcs bootstrap --dry-run          # Preview what would change
 mcs bootstrap --prune --yes      # Prune without the removal-confirmation prompt (CI)
 mcs bootstrap --trust-all        # Trust declared packs without prompting
+mcs bootstrap --file ../org-config/mcs.yaml  # Apply a file kept elsewhere to this project
 ```
 
 | Flag | Description |
 |------|-------------|
+| `--file <path>` | Read the bootstrap file from `<path>` instead of `./mcs.yaml`. A folder reads the `mcs.yaml` inside it; a file is used whatever its name. The current directory stays the project, and relative local `source` paths in the file resolve against the file's folder. |
 | `--dry-run` | Preview without making changes. For un-registered packs, prints `would fetch <source>@<ref>` without cloning. |
 | `--prune` | Remove project packs absent from `mcs.yaml`. In a file whose own `scope` is `global`, remove the global packs this file installed and no longer lists — never packs you or another file installed. Prompts once before removing unless `--yes` is passed. |
 | `-y, --yes` | Skip the removal-confirmation prompt. Only meaningful with `--prune`. |

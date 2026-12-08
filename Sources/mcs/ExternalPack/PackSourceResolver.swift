@@ -35,6 +35,16 @@ struct PackSourceResolver {
     /// character to exclude path-like inputs such as `../foo` or `./bar`.
     static let shorthandPattern = #"^[a-zA-Z0-9][a-zA-Z0-9_.-]*/[a-zA-Z0-9][a-zA-Z0-9_.-]*$"#
 
+    var baseDirectory: URL?
+
+    /// Not standardizedFileURL: it strips `/private` from `/private/tmp` paths, and a local pack's
+    /// resolved path is its registry key, so bootstrap and `mcs pack add` must produce the same one.
+    static func absoluteURL(_ path: String, relativeTo base: URL) -> URL {
+        let expanded = NSString(string: path).expandingTildeInPath
+        let directory = URL(fileURLWithPath: base.path, isDirectory: true)
+        return URL(fileURLWithPath: URL(fileURLWithPath: expanded, relativeTo: directory).path)
+    }
+
     func resolve(_ input: String) throws -> PackSource {
         guard !input.hasPrefix("-") else {
             throw PackSourceError.invalidInput("must not start with '-'")
@@ -59,12 +69,10 @@ struct PackSourceResolver {
             input
         }
 
-        // expandingTildeInPath handles ~/... and is a no-op for other paths.
-        // URL(fileURLWithPath:) resolves relative paths (../, ./) against CWD.
-        // Extract .path first to get the absolute string, then re-wrap —
-        // calling .standardized directly on a relative URL mangles ".." components.
-        let expanded = NSString(string: pathString).expandingTildeInPath
-        let resolved = URL(fileURLWithPath: URL(fileURLWithPath: expanded).path)
+        let resolved = Self.absoluteURL(
+            pathString,
+            relativeTo: baseDirectory ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        )
 
         var isDir: ObjCBool = false
         if FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDir) {
