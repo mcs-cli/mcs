@@ -505,7 +505,7 @@ struct UpdateChecker {
     /// noise; failures emit to stderr only when `MCS_DEBUG` is set.
     private func applyRegistryAdvances(_ advances: [(identifier: String, newSHA: String)]) {
         do {
-            try withFileLock(at: environment.lockFile) {
+            try withFileLock(at: environment.lockFile, reusingCurrentThreadLock: true) {
                 let registry = PackRegistryFile(path: environment.packsRegistry)
                 var data = try registry.load()
                 for advance in advances {
