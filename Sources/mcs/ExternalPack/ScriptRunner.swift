@@ -12,6 +12,8 @@ struct ScriptRunner {
     let shell: any ShellRunning
     let output: CLIOutput
 
+    static let defaultTimeout: TimeInterval = 300
+
     /// Result of running an external pack script.
     struct ScriptResult {
         let exitCode: Int32
@@ -50,7 +52,7 @@ struct ScriptRunner {
     ///   - packPath: Root directory of the pack (for path containment check)
     ///   - environmentVars: Additional env vars (e.g., resolved prompt values)
     ///   - workingDirectory: Working directory for the script
-    ///   - timeout: Maximum execution time in seconds (default 30)
+    ///   - timeout: Maximum execution time in seconds
     /// - Returns: Script execution result
     /// - Throws: `ScriptError` for path traversal, missing script, or timeout
     func run(
@@ -58,7 +60,7 @@ struct ScriptRunner {
         packPath: URL,
         environmentVars: [String: String] = [:],
         workingDirectory: String? = nil,
-        timeout: TimeInterval = 30
+        timeout: TimeInterval = defaultTimeout
     ) throws -> ScriptResult {
         // 1. Path containment: resolve symlinks and verify script is within packPath
         let resolvedScript = script.resolvingSymlinksInPath().path
@@ -96,19 +98,15 @@ struct ScriptRunner {
     ///
     /// - Parameters:
     ///   - command: Shell command to execute via `/bin/bash -c`
-    ///   - timeout: Maximum execution time in seconds (default 10)
     /// - Returns: Script execution result
-    func runCommand(
-        _ command: String,
-        timeout: TimeInterval = 10
-    ) -> ScriptResult {
+    func runCommand(_ command: String) -> ScriptResult {
         do {
             return try executeWithTimeout(
                 executable: Constants.CLI.bash,
                 arguments: ["-c", command],
                 workingDirectory: nil,
                 additionalEnvironment: ["MCS_VERSION": MCSVersion.current],
-                timeout: timeout
+                timeout: Self.defaultTimeout
             )
         } catch let error as ScriptError {
             return ScriptResult(
@@ -188,8 +186,8 @@ struct ScriptRunner {
         // Best-effort killer — see `exceededTimeout` for why the verdict does not rely on it.
         let start = ProcessInfo.processInfo.systemUptime
         let killerFired = OSAllocatedUnfairLock(initialState: false)
-        let workItem = DispatchWorkItem { [process] in
-            if process.isRunning {
+        let workItem = DispatchWorkItem { [weak process] in
+            if let process, process.isRunning {
                 killerFired.withLock { $0 = true }
                 process.terminate()
             }
