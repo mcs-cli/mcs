@@ -125,8 +125,7 @@ struct ExternalPackAdapter: TechPack {
             script: scriptURL,
             packPath: packPath,
             environmentVars: env,
-            workingDirectory: path.path,
-            timeout: 60
+            workingDirectory: path.path
         )
 
         if !result.succeeded {
