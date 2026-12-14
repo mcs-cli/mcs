@@ -85,8 +85,19 @@ func runHoldingLock(at lockFile: URL, body: () throws -> Void) throws {
 /// immediately (non-blocking).
 ///
 /// On process crash the OS automatically releases the lock when the
-/// file descriptor closes.
-func withFileLock<T>(at path: URL, body: () throws -> T) throws -> T {
+/// file descriptor closes. A synchronous caller can opt into reusing the
+/// same lock held by its current thread through this function.
+func withFileLock<T>(
+    at path: URL,
+    reusingCurrentThreadLock: Bool = false,
+    body: () throws -> T
+) throws -> T {
+    let ownership = Thread.current.threadDictionary
+    let key = "mcs.fileLock:" + path.standardizedFileURL.path
+    if reusingCurrentThreadLock, ownership[key] != nil {
+        return try body()
+    }
+
     let dir = path.deletingLastPathComponent()
     let fm = FileManager.default
     if !fm.fileExists(atPath: dir.path) {
@@ -108,5 +119,7 @@ func withFileLock<T>(at path: URL, body: () throws -> T) throws -> T {
         throw FileLockError.acquireFailed(path: path.path)
     }
 
+    ownership[key] = true
+    defer { ownership.removeObject(forKey: key) }
     return try body()
 }

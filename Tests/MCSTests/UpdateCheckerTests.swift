@@ -532,8 +532,8 @@ struct UpdateCheckerPackUpdatesTests {
         try registry.save(data)
     }
 
-    @Test("Noise-only upstream commit → no PackUpdate, registry commitSHA advances")
-    func noiseSuppressedAndBaselineAdvances() throws {
+    @Test("Noise-only upstream commit → no PackUpdate, registry commitSHA advances", arguments: [false, true])
+    func noiseSuppressedAndBaselineAdvances(commandHoldsLock: Bool) throws {
         let tmpDir = try makeTmpDir(label: "checkPackUpdates")
         defer { try? FileManager.default.removeItem(at: tmpDir) }
         try preparePackDir(home: tmpDir, identifier: "pack-a")
@@ -550,7 +550,9 @@ struct UpdateCheckerPackUpdatesTests {
         ]
 
         let checker = UpdateChecker(environment: env, shell: mock)
-        let updates = checker.checkPackUpdates(entries: [entry])
+        let updates = try commandHoldsLock
+            ? withFileLock(at: env.lockFile) { checker.checkPackUpdates(entries: [entry]) }
+            : checker.checkPackUpdates(entries: [entry])
 
         #expect(updates.isEmpty, "Noise-only upstream commit must not produce a notification")
 

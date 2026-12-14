@@ -119,6 +119,9 @@ struct FileLockTests {
         #expect(throws: FileLockError.self) {
             try withFileLock(at: lockFile) {}
         }
+        #expect(throws: FileLockError.self) {
+            try withFileLock(at: lockFile, reusingCurrentThreadLock: true) {}
+        }
     }
 
     @Test("A held lock exits with the retry-later code instead of a generic failure")
